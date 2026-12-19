@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quick Sort: Recursive vs Iterative (Weather Data)</title>
+<style>
+  body { font-family: Arial, sans-serif; max-width: 900px; margin: 20px auto; padding: 0 12px; background: #f6f7f9; color: #222; }
+  h1 { font-size: 1.5rem; }
+  .box { background: #fff; border: 1px solid #ccc; border-radius: 8px; padding: 14px; margin-bottom: 14px; }
+  label { display: block; margin-top: 8px; font-weight: bold; }
+  input[type=text], select { width: 100%; padding: 6px; box-sizing: border-box; }
+  button { padding: 8px 16px; margin: 10px 8px 0 0; cursor: pointer; }
+  table { border-collapse: collapse; width: 100%; margin-top: 8px; }
+  th, td { border: 1px solid #ccc; padding: 4px 8px; text-align: right; }
+  th { background: #eee; }
+  canvas { width: 100%; max-width: 800px; background: #fff; border: 1px solid #ccc; }
+  .red { color: #d62728; } .blue { color: #1f77b4; }
+  #status { font-style: italic; }
+</style>
+</head>
+<body>
+
+<h1>Quick Sort on Weather Data: Recursive vs Iterative</h1>
+<p>CAK2BAB2 Analysis of Algorithm Complexity. This page sorts daily temperatures with two versions of Quick Sort,
+measures the running time for different input sizes, and draws the graph.</p>
+
+<div class="box">
+  <b>Step 1: Load the data</b>
+  <label>weatherHistory.csv (from Kaggle)</label>
+  <input type="file" id="csvFile" accept=".csv">
+  <label>Column to sort</label>
+  <input type="text" id="columnName" value="Temperature (C)">
+  <p id="dataInfo">No file loaded yet. If you skip this, made-up sample temperatures are used.</p>
+</div>
+
+<div class="box">
+  <b>Step 2: Settings</b>
+  <label>Scenario</label>
+  <select id="scenario">
+    <option value="all">All four scenarios</option>
+    <option value="random">Random order (average case)</option>
+    <option value="sorted">Already sorted (worst case)</option>
+    <option value="reversed">Reverse sorted (worst case)</option>
+    <option value="nearly1">Nearly sorted (1% swapped)</option>
+    <option value="nearly5">Nearly sorted (5% swapped)</option>
+  </select>
+  <label>Input sizes (separated by commas)</label>
+  <input type="text" id="sizes" value="10,100,500,1000,2000,3000,4000,5000,6000,7000,8000,9000,10000">
+  <label>Repeats per size (the average time is used)</label>
+  <input type="text" id="reps" value="5">
+  <button onclick="runDemo()">Demo (10 numbers)</button>
+  <button onclick="runBenchmark()">Run benchmark</button>
+  <p id="status"></p>
+</div>
+
+<div class="box" id="demoBox" style="display:none"></div>
+<div id="results"></div>
+
+<script>
+// ============================================================
+// PART 1: THE ALGORITHMS (same idea as in main.cpp)
+// ============================================================
+
+// Partition: pivot is the LAST element. Smaller/equal numbers go to the left.
+function partition(a, lo, hi) {
+  let pivot = a[hi];
+  let i = lo - 1;
+  for (let j = lo; j < hi; j++) {
+    if (a[j] <= pivot) {
+      i++;
+      let temp = a[i]; a[i] = a[j]; a[j] = temp;   // swap a[i] and a[j]
+    }
+  }
+  let temp = a[i + 1]; a[i + 1] = a[hi]; a[hi] = temp; // put pivot in its place
+  return i + 1;
+}
+
+// Version 1: RECURSIVE (the function calls itself)
+function quickSortRecursive(a, lo, hi) {
+  if (lo < hi) {
+    let p = partition(a, lo, hi);
+    quickSortRecursive(a, lo, p - 1);
+    quickSortRecursive(a, p + 1, hi);
+  }
+}
+
+// Version 2: ITERATIVE (we use our own stack instead of recursion)
+function quickSortIterative(a) {
+  let stack = [];
+  stack.push([0, a.length - 1]);
+  while (stack.length > 0) {
+    let range = stack.pop();
+    let lo = range[0], hi = range[1];
+    if (lo < hi) {
+      let p = partition(a, lo, hi);
+      stack.push([lo, p - 1]);
+      stack.push([p + 1, hi]);
+    }
+  }
+}
+
+// ============================================================
+// PART 2: DATA
+// ============================================================
+let weatherData = [];   // the numbers (temperatures) we sort
+
+// Read the CSV file chosen by the user
+document.getElementById("csvFile").addEventListener("change", function (event) {
+  let file = event.target.files[0];
+  if (!file) return;
+  let reader = new FileReader();
+  reader.onload = function () {
+    let lines = reader.result.split("\n");
+    let header = lines[0].split(",").map(s => s.trim().replace("\ufeff", ""));
+    let col = header.indexOf(document.getElementById("columnName").value.trim());
+    if (col === -1) {
+      document.getElementById("dataInfo").textContent = "Column not found. Columns are: " + header.join(" | ");
+      return;
+    }
+    weatherData = [];
+    for (let i = 1; i < lines.length; i++) {
+      let value = parseFloat(lines[i].split(",")[col]);
+      if (!isNaN(value)) weatherData.push(value);
+    }
+    document.getElementById("dataInfo").textContent =
+      "Loaded " + weatherData.length + " values from column '" + header[col] + "'.";
+  };
+  reader.readAsText(file);
+});
+
+// If no file: make fake temperatures so the page still works
+function makeSampleData(count) {
+  let data = [];
+  for (let i = 0; i < count; i++) {
+    let t = 12 + 10 * Math.sin(2 * Math.PI * i / 8760) + 6 * Math.sin(2 * Math.PI * i / 24) + (Math.random() * 6 - 3);
+    data.push(Math.round(t * 100) / 100);
+  }
+  return data;
+}
+
+// A simple random number generator with a fixed seed (so every run uses the same "random" input)
+let seed = 12345;
+function myRandom() {
+  seed = (seed * 1103515245 + 12345) % 2147483648;
+  return seed / 2147483648;
+}
+
+// Create the input for one scenario from the first n values
+function makeInput(base, scenario) {
+  let a = base.slice();                       // copy
+  seed = 12345;
+  if (scenario === "random") {
+    for (let i = a.length - 1; i > 0; i--) {  // shuffle
+      let j = Math.floor(myRandom() * (i + 1));
+      let temp = a[i]; a[i] = a[j]; a[j] = temp;
+    }
+  } else {
+    a.sort((x, y) => x - y);                  // sorted
+    if (scenario === "reversed") a.reverse();
+    if (scenario === "nearly1" || scenario === "nearly5") {
+      let percent = (scenario === "nearly1") ? 1 : 5;
+      let swaps = Math.max(1, Math.floor(a.length * percent / 100));
+      for (let k = 0; k < swaps; k++) {       // swap random pairs
+        let i = Math.floor(myRandom() * a.length);
+        let j = Math.floor(myRandom() * a.length);
+        let temp = a[i]; a[i] = a[j]; a[j] = temp;
+      }
+    }
+  }
+  return a;
+}
+
+function isSorted(a) {
+  for (let i = 1; i < a.length; i++) if (a[i - 1] > a[i]) return false;
+  return true;
+}
+
+// ============================================================
+// PART 3: DEMO
+// ============================================================
+function runDemo() {
+  let source = weatherData.length > 0 ? weatherData : makeSampleData(100);
+  let small = source.slice(0, 10);
+  let a = small.slice(), b = small.slice();
+  quickSortRecursive(a, 0, a.length - 1);
+  quickSortIterative(b);
+  let box = document.getElementById("demoBox");
+  box.style.display = "block";
+  box.innerHTML = "<b>Demo</b><br>Original: " + small.map(v => v.toFixed(2)).join(", ") +
+    "<br>Recursive: " + a.map(v => v.toFixed(2)).join(", ") +
+    "<br>Iterative: " + b.map(v => v.toFixed(2)).join(", ");
+}
+
+// ============================================================
+// PART 4: BENCHMARK (measure the time)
+// ============================================================
+
+// Time one algorithm on one input. Returns average milliseconds (or NaN if it crashed).
+function measure(algorithm, input, reps) {
+  let total = 0;
+  for (let r = 0; r < reps; r++) {
+    let copy = input.slice();                 // fresh copy every time
+    let start = performance.now();
+    try {
+      if (algorithm === "recursive") quickSortRecursive(copy, 0, copy.length - 1);
+      else quickSortIterative(copy);
+    } catch (error) {
+      return NaN;                             // stack overflow (too deep recursion)
+    }
+    total += performance.now() - start;
+    if (!isSorted(copy)) alert("Bug: " + algorithm + " did not sort correctly!");
+  }
+  return total / reps;
+}
+
+// Estimate the growth: slope of log(time) vs log(n). About 1 => n log n, about 2 => n^2
+function estimateSlope(sizes, times) {
+  let xs = [], ys = [];
+  for (let i = 0; i < sizes.length; i++) {
+    if (sizes[i] >= 500 && times[i] > 0 && !isNaN(times[i])) {
+      xs.push(Math.log(sizes[i])); ys.push(Math.log(times[i]));
+    }
+  }
+  if (xs.length < 2) return null;
+  let mx = xs.reduce((s, v) => s + v) / xs.length;
+  let my = ys.reduce((s, v) => s + v) / ys.length;
+  let num = 0, den = 0;
+  for (let i = 0; i < xs.length; i++) { num += (xs[i] - mx) * (ys[i] - my); den += (xs[i] - mx) * (xs[i] - mx); }
+  return num / den;
+}
+
+function describe(k) {
+  if (k === null) return "not enough points";
+  return "slope " + k.toFixed(2) + " → " + (k < 1.5 ? "O(n log n)" : "O(n²)");
+}
+
+const scenarioNames = {
+  random: "Random order (average case)",
+  sorted: "Already sorted (worst case)",
+  reversed: "Reverse sorted (worst case)",
+  nearly1: "Nearly sorted (1% swapped)",
+  nearly5: "Nearly sorted (5% swapped)"
+};
+
+async function runBenchmark() {
+  let status = document.getElementById("status");
+  let resultsDiv = document.getElementById("results");
+  resultsDiv.innerHTML = "";
+
+  if (weatherData.length === 0) {
+    weatherData = makeSampleData(20000);
+    document.getElementById("dataInfo").textContent = "No file loaded: using 20000 made-up sample temperatures.";
+  }
+  let sizes = document.getElementById("sizes").value.split(",").map(s => parseInt(s.trim()))
+    .filter(n => n > 0 && n <= weatherData.length);
+  let reps = parseInt(document.getElementById("reps").value) || 5;
+  let choice = document.getElementById("scenario").value;
+  let list = (choice === "all") ? ["random", "sorted", "reversed", "nearly1", "nearly5"] : [choice];
+
+  for (let sc of list) {
+    let recTimes = [], itrTimes = [];
+    for (let n of sizes) {
+      status.textContent = "Running " + scenarioNames[sc] + ", n = " + n + " ...";
+      await new Promise(r => setTimeout(r, 10));        // let the page update
+      let input = makeInput(weatherData.slice(0, n), sc);
+      recTimes.push(measure("recursive", input, reps));
+      itrTimes.push(measure("iterative", input, reps));
+    }
+    showResult(resultsDiv, sc, sizes, recTimes, itrTimes);
+  }
+  status.textContent = "Done.";
+}
+
+// ============================================================
+// PART 5: SHOW TABLE AND GRAPH
+// ============================================================
+function showResult(parent, sc, sizes, rec, itr) {
+  let box = document.createElement("div");
+  box.className = "box";
+  let html = "<h3>" + scenarioNames[sc] + "</h3><canvas width='800' height='400'></canvas>";
+  html += "<p><span class='red'>Recursive:</span> " + describe(estimateSlope(sizes, rec)) +
+          "<br><span class='blue'>Iterative:</span> " + describe(estimateSlope(sizes, itr)) + "</p>";
+  html += "<table><tr><th>n</th><th>Recursive (ms)</th><th>Iterative (ms)</th></tr>";
+  for (let i = 0; i < sizes.length; i++) {
+    html += "<tr><td>" + sizes[i] + "</td><td>" + (isNaN(rec[i]) ? "stack overflow" : rec[i].toFixed(4)) +
+            "</td><td>" + (isNaN(itr[i]) ? "error" : itr[i].toFixed(4)) + "</td></tr>";
+  }
+  html += "</table>";
+  box.innerHTML = html;
+  parent.appendChild(box);
+  drawChart(box.querySelector("canvas"), sizes, rec, itr);
+}
+
+function drawChart(canvas, sizes, rec, itr) {
+  let ctx = canvas.getContext("2d");
+  let W = canvas.width, H = canvas.height;
+  let left = 70, right = 20, top = 20, bottom = 50;
+  let maxX = Math.max(...sizes);
+  let valid = rec.concat(itr).filter(v => !isNaN(v));
+  let maxY = Math.max(...valid, 0.001) * 1.1;
+  let X = n => left + (n / maxX) * (W - left - right);
+  let Y = t => H - bottom - (t / maxY) * (H - top - bottom);
+
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = "#999"; ctx.fillStyle = "#333"; ctx.font = "12px Arial";
+
+  // axes + grid labels
+  for (let i = 0; i <= 5; i++) {
+    let t = maxY * i / 5, n = maxX * i / 5;
+    ctx.beginPath(); ctx.moveTo(left, Y(t)); ctx.lineTo(W - right, Y(t)); ctx.strokeStyle = "#e5e5e5"; ctx.stroke();
+    ctx.fillText(t.toFixed(2), 10, Y(t) + 4);
+    ctx.fillText(Math.round(n), X(n) - 10, H - bottom + 18);
+  }
+  ctx.strokeStyle = "#333";
+  ctx.beginPath(); ctx.moveTo(left, top); ctx.lineTo(left, H - bottom); ctx.lineTo(W - right, H - bottom); ctx.stroke();
+  ctx.fillText("input size n", W / 2 - 30, H - 10);
+  ctx.save(); ctx.translate(14, H / 2 + 30); ctx.rotate(-Math.PI / 2); ctx.fillText("time (ms)", 0, 0); ctx.restore();
+
+  // draw one line
+  function line(times, color) {
+    ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 2;
+    ctx.beginPath();
+    let started = false;
+    for (let i = 0; i < sizes.length; i++) {
+      if (isNaN(times[i])) { started = false; continue; }   // gap if the run crashed
+      if (!started) { ctx.moveTo(X(sizes[i]), Y(times[i])); started = true; }
+      else ctx.lineTo(X(sizes[i]), Y(times[i]));
+    }
+    ctx.stroke();
+    for (let i = 0; i < sizes.length; i++) {
+      if (!isNaN(times[i])) { ctx.beginPath(); ctx.arc(X(sizes[i]), Y(times[i]), 3, 0, 2 * Math.PI); ctx.fill(); }
+    }
+    ctx.lineWidth = 1;
+  }
+  line(rec, "#d62728");
+  line(itr, "#1f77b4");
+
+  // legend
+  ctx.fillStyle = "#d62728"; ctx.fillText("Recursive", left + 15, top + 15);
+  ctx.fillStyle = "#1f77b4"; ctx.fillText("Iterative", left + 95, top + 15);
+}
+</script>
+</body>
+</html>
